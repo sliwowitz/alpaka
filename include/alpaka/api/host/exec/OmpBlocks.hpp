@@ -8,6 +8,7 @@
 #include "alpaka/api/host/IdxLayer.hpp"
 #include "alpaka/api/host/block/mem/SingleThreadStaticShared.hpp"
 #include "alpaka/api/host/block/sync/NoOp.hpp"
+#include "alpaka/api/host/exec/Serial.hpp"
 #include "alpaka/api/host/hwloc/utility.hpp"
 #include "alpaka/core/Dict.hpp"
 #include "alpaka/core/common.hpp"
@@ -41,14 +42,10 @@ namespace alpaka::onHost
                 }
             }
 
-            /** Execute the kernel bundle with OpenMP.
+            /** Execute the kernel bundle on the OpenMP team.
              *
-             * @attention If this method is called from within an existing OpenMP parallel scope the function must be
-             * called collectivly. All existing threads will execute the kernel bundle together and there will be no
-             * thread synchronization after the function call.
-             *
-             * If the function is called from without beeing in a parallel OpenMP scope a OpenMP parallel for loop will
-             * be used for exection.
+             * Outside an active OpenMP region, a team of one runs on the calling thread without a parallel region.
+             * Inside an active region, all threads must call this function together. They do not synchronize on return.
              */
             void operator()(auto const& kernelBundle, auto const& dict) const
             {
@@ -125,16 +122,16 @@ namespace alpaka::onHost
                 }
                 else
                 {
-                    /* The team has no more threads than the launch has blocks: a thread without a block would only
-                     * wake and then wait at the end of the region. A launch of one block runs on the calling thread
-                     * with no region at all; its worksharing loop is then an orphaned construct, which a team of one
-                     * thread runs. */
+                    // A thread without a block would only wait at the end of the region.
                     auto const numBlocks = m_threadSpec.getNumBlocks().product();
                     auto const maxThreads = static_cast<ALPAKA_TYPEOF(numBlocks)>(::omp_get_max_threads());
                     int const teamSize = static_cast<int>(numBlocks < maxThreads ? numBlocks : maxThreads);
                     if(teamSize <= 1)
                     {
-                        fn();
+                        /* OpenMP forbids nested worksharing loops in the same region.
+                         * Use the plain block loop of Serial, but keep the executor of the launch in the dictionary.
+                         */
+                        Serial{m_threadSpec, m_numaIdx, shouldSetThreadAffinity}(kernelBundle, dict);
                     }
                     else
                     {

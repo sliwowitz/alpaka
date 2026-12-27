@@ -4,8 +4,8 @@
 
 /** @file
  *
- * The OpenMP executor opens a team of no more threads than a launch has blocks, and runs a launch of one block on
- * the calling thread, outside any parallel region.
+ * The OpenMP executor opens no more threads than a launch has blocks.
+ * A team of one runs all blocks on the calling thread without a parallel region.
  */
 
 #include <alpaka/alpaka.hpp>
@@ -24,6 +24,7 @@ namespace
     {
         ALPAKA_FN_ACC void operator()(auto const& acc, auto teamSizes, auto inRegion) const
         {
+            static_assert(ALPAKA_TYPEOF(acc[object::exec]){} == exec::cpuOmpBlocks);
             for(auto block : onAcc::makeIdxMap(acc, onAcc::worker::blocksInGrid, IdxRange{teamSizes.getExtents()}))
             {
                 teamSizes[block] = static_cast<uint32_t>(::omp_get_num_threads());
@@ -54,7 +55,11 @@ namespace
 
 TEST_CASE("the OpenMP executor opens a team of no more threads than a launch has blocks", "[queue][omp]")
 {
+    int const threads = ::omp_get_max_threads();
+    int const dynamic = ::omp_get_dynamic();
     ::omp_set_dynamic(0);
+    ::omp_set_num_threads(1);
+    requireTeam(64u, 1u, 0u);
     ::omp_set_num_threads(4);
     // One block runs on the calling thread, with no region.
     requireTeam(1u, 1u, 0u);
@@ -62,5 +67,7 @@ TEST_CASE("the OpenMP executor opens a team of no more threads than a launch has
     requireTeam(2u, 2u, 1u);
     // More blocks than threads take the whole team.
     requireTeam(64u, 4u, 1u);
+    ::omp_set_num_threads(threads);
+    ::omp_set_dynamic(dynamic);
 }
 #endif
