@@ -75,6 +75,12 @@ namespace alpaka::onHost
             }
 
         private:
+            // The all-domains device must preserve the binding of the calling thread and the OpenMP team.
+            bool shouldSetThreadAffinity() const
+            {
+                return m_isBlocking && m_device->isNumaAware();
+            }
+
             void _()
             {
                 static_assert(internal::concepts::Queue<Queue>);
@@ -224,7 +230,7 @@ namespace alpaka::onHost
                 /* Only set the thread affinity if we use a blocking queue, else the affinity is already set in the
                  * callback thread. The callback thread affinity will be given to all threads created bya task executed
                  * by the callback thread. */
-                bool setThreadAffinity = m_isBlocking;
+                bool setThreadAffinity = shouldSetThreadAffinity();
                 submit(
                     [kernelBundle, threadSpec, deviceKind, numIdx = m_numaIdx, setThreadAffinity]()
                     {
@@ -251,7 +257,7 @@ namespace alpaka::onHost
                 /* Only set the thread affinity if we use a blocking queue, else the affinity is already set in the
                  * callback thread. The callback thread affinity will be given to all threads created bya task executed
                  * by the callback thread. */
-                bool setThreadAffinity = m_isBlocking;
+                bool setThreadAffinity = shouldSetThreadAffinity();
                 submit(
                     [kernelBundle, adjustedThreadSpec, deviceKind, numIdx = m_numaIdx, setThreadAffinity]()
                     {
