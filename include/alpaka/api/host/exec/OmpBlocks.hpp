@@ -11,6 +11,7 @@
 #include "alpaka/api/host/exec/Serial.hpp"
 #include "alpaka/api/host/hwloc/utility.hpp"
 #include "alpaka/core/Dict.hpp"
+#include "alpaka/core/OmpSchedule.hpp"
 #include "alpaka/core/common.hpp"
 #include "alpaka/meta/NdLoop.hpp"
 #include "alpaka/onAcc/Acc.hpp"
@@ -102,12 +103,30 @@ namespace alpaka::onHost
                         additionalDict));
 
                     using ThreadIdxType = typename NumThreadsVecType::value_type;
-#    pragma omp for nowait
-                    for(ThreadIdxType i = 0; i < blockCount.product(); ++i)
+                    auto runBlock = [&](ThreadIdxType i)
                     {
                         blockIdx = mapToND(blockCount, i);
                         kernelBundle(acc);
                         blockSharedMem.reset();
+                    };
+                    /* The kernel states how the team shares its blocks (alpaka/core/OmpSchedule.hpp). The two loops
+                     * are the same but for the schedule, which OpenMP takes only as a clause of the construct.
+                     *
+                     * NOLINT reason: the branches differ in the clause of the pragma, which the check does not read.
+                     */
+                    // NOLINTNEXTLINE(bugprone-branch-clone)
+                    if constexpr(
+                        ompScheduleOf<typename ALPAKA_TYPEOF(kernelBundle)::KernelFn> == OmpSchedule::dynamicBlocks)
+                    {
+#    pragma omp for schedule(dynamic) nowait
+                        for(ThreadIdxType i = 0; i < blockCount.product(); ++i)
+                            runBlock(i);
+                    }
+                    else
+                    {
+#    pragma omp for schedule(static) nowait
+                        for(ThreadIdxType i = 0; i < blockCount.product(); ++i)
+                            runBlock(i);
                     }
                 };
 
