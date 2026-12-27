@@ -23,6 +23,8 @@
 
 namespace alpaka::onAcc::warp::internal
 {
+    ALPAKA_TAG(wholeWarp);
+
     template<alpaka::onAcc::concepts::Acc T_Acc>
     constexpr uint32_t getSize()
     {
