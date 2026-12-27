@@ -923,6 +923,39 @@ namespace alpaka::onHost
             }
         };
 
+        template<typename T_Device>
+        struct Prefetch::Op<unifiedCudaHip::Queue<T_Device>>
+        {
+            void operator()(auto const& queue, auto&& view, bool toHost) const
+            {
+                ALPAKA_LOG_FUNCTION(onHost::logger::memory + onHost::logger::queue);
+                using ApiInterface = typename T_Device::ApiInterface;
+                static_assert(
+                    alpaka::trait::getDim_v<ALPAKA_TYPEOF(internal::getExtents(view))> == 1u,
+                    "a prefetch takes a view of one dimension");
+
+                auto const count = pCast<size_t>(internal::getExtents(view)).x();
+                if(count == 0u)
+                    return;
+
+                auto const* ptr = onHost::data(view);
+                auto const bytes = count * sizeof(alpaka::GetValueType_t<ALPAKA_TYPEOF(view)>);
+                int const target = toHost ? ApiInterface::cpuDeviceId : onHost::getNativeHandle(queue.getDevice());
+                queue.enqueueNativeFn(
+                    [ptr, bytes, target](typename ApiInterface::Stream_t stream)
+                    {
+                        typename ApiInterface::PointerAttr_t attributes;
+                        ALPAKA_UNIFORM_CUDA_HIP_RT_CHECK(
+                            ApiInterface,
+                            ApiInterface::pointerGetAttributes(&attributes, ptr));
+                        if(attributes.type == ApiInterface::memoryTypeManaged)
+                            ALPAKA_UNIFORM_CUDA_HIP_RT_CHECK(
+                                ApiInterface,
+                                ApiInterface::memPrefetchAsync(ptr, bytes, target, stream));
+                    });
+            }
+        };
+
         template<typename T_Device, typename T_Dest, typename T_Extents>
         struct Memset::Op<unifiedCudaHip::Queue<T_Device>, T_Dest, T_Extents>
         {
