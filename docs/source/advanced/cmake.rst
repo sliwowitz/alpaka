@@ -163,10 +163,12 @@ Arguments
 ``alpaka_CPU_SIMD_BITS``
   .. code-block:: markdown
 
-     Define the SIMD vector width of the CPU architecture in unit of bits.
-     If set to ``0`` (default) alpaka is auto detecting the SIMD width.
+     Set the CPU SIMD register width in bits. A nonzero value overrides automatic detection.
+     With `0` (the default), alpaka uses the native SIMD width of `float` for arithmetic types except `bool`.
+     For other types, or without a native SIMD width, alpaka uses the target architecture.
+     Each element type has at least one lane.
 
-     **without CMake:** Define the preprocessor define `ALPAKA_CPU_SIMD_BITS` to set the SIMD vector width.
+     **Without CMake:** Define `ALPAKA_CPU_SIMD_BITS` to set the same width.
 
 ``alpaka_LANGUAGE_SEPARATION``
   .. code-block:: markdown
