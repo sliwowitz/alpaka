@@ -86,11 +86,20 @@ namespace alpaka::onAcc::warp::internal
     };
 
     template<alpaka::onAcc::concepts::Acc T_Acc>
+    __device__ unsigned participationMask()
+    {
+        if constexpr(T_Acc::hasKey(wholeWarp))
+            return ~0u;
+        else
+            return __activemask();
+    }
+
+    template<alpaka::onAcc::concepts::Acc T_Acc>
     struct All::Op<T_Acc, api::Cuda>
     {
         constexpr __device__ bool operator()(T_Acc const&, api::Cuda, int32_t predicate) const
         {
-            return __all_sync(__activemask(), static_cast<int>(predicate)) != 0;
+            return __all_sync(participationMask<T_Acc>(), static_cast<int>(predicate)) != 0;
         }
     };
 
@@ -99,7 +108,7 @@ namespace alpaka::onAcc::warp::internal
     {
         constexpr __device__ bool operator()(T_Acc const&, api::Cuda, int32_t predicate) const
         {
-            return __any_sync(__activemask(), static_cast<int>(predicate)) != 0;
+            return __any_sync(participationMask<T_Acc>(), static_cast<int>(predicate)) != 0;
         }
     };
 
@@ -108,7 +117,7 @@ namespace alpaka::onAcc::warp::internal
     {
         constexpr __device__ auto operator()(T_Acc const&, api::Cuda, int32_t predicate) const
         {
-            return __ballot_sync(__activemask(), static_cast<int>(predicate));
+            return __ballot_sync(participationMask<T_Acc>(), static_cast<int>(predicate));
         }
     };
 
@@ -118,7 +127,7 @@ namespace alpaka::onAcc::warp::internal
         constexpr __device__ T
         operator()(T_Acc const&, api::Cuda, T const& value, uint32_t srcLane, uint32_t width) const
         {
-            return __shfl_sync(__activemask(), value, static_cast<int>(srcLane), static_cast<int>(width));
+            return __shfl_sync(participationMask<T_Acc>(), value, static_cast<int>(srcLane), static_cast<int>(width));
         }
     };
 
@@ -128,7 +137,7 @@ namespace alpaka::onAcc::warp::internal
         constexpr __device__ T
         operator()(T_Acc const&, api::Cuda, T const& value, uint32_t delta, uint32_t width) const
         {
-            return __shfl_down_sync(__activemask(), value, static_cast<int>(delta), static_cast<int>(width));
+            return __shfl_down_sync(participationMask<T_Acc>(), value, static_cast<int>(delta), static_cast<int>(width));
         }
     };
 
@@ -138,7 +147,7 @@ namespace alpaka::onAcc::warp::internal
         constexpr __device__ T
         operator()(T_Acc const&, api::Cuda, T const& value, uint32_t delta, uint32_t width) const
         {
-            return __shfl_up_sync(__activemask(), value, static_cast<int>(delta), static_cast<int>(width));
+            return __shfl_up_sync(participationMask<T_Acc>(), value, static_cast<int>(delta), static_cast<int>(width));
         }
     };
 
@@ -148,7 +157,7 @@ namespace alpaka::onAcc::warp::internal
         constexpr __device__ T
         operator()(T_Acc const&, api::Cuda, T const& value, uint32_t laneMask, uint32_t width) const
         {
-            return __shfl_xor_sync(__activemask(), value, static_cast<int>(laneMask), static_cast<int>(width));
+            return __shfl_xor_sync(participationMask<T_Acc>(), value, static_cast<int>(laneMask), static_cast<int>(width));
         }
     };
 } // namespace alpaka::onAcc::warp::internal
