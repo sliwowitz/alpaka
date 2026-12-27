@@ -8,6 +8,7 @@
 #include "alpaka/utility.hpp"
 
 #include <cstdint>
+#include <type_traits>
 
 namespace alpaka::onHost::internal
 {
@@ -22,17 +23,24 @@ namespace alpaka::onHost::internal
         return 0;
     }
 #if ALPAKA_HAS_STD_SIMD
+    /* CLANG-QUIRK(cuda-simd-width): With libstdc++ 15, Clang 22 spends minutes instantiating
+     * native_simd<uint64_t> in the CUDA device pass. The size trait needs only the native ABI.
+     */
     template<typename T_Type>
-    requires requires { alpakaStdSimd::native_simd<T_Type>::size(); }
+    using NativeSimdSize = alpakaStdSimd::simd_size<T_Type, alpakaStdSimd::simd_abi::native<T_Type>>;
+
+    template<typename T_Type>
+    requires(std::is_arithmetic_v<T_Type> && !std::is_same_v<T_Type, bool>)
+            && requires { NativeSimdSize<T_Type>::value; }
     constexpr size_t stdSimdWidth()
     {
-        return alpakaStdSimd::native_simd<T_Type>::size() * sizeof(T_Type);
+        return NativeSimdSize<T_Type>::value * sizeof(T_Type);
     }
 #endif
 
-
+    /// The target architecture supplies the fallback width. A scalar target uses one element.
     template<typename T_Type>
-    constexpr uint32_t getCPUSimdWidth()
+    constexpr size_t targetSimdBytes()
     {
         constexpr size_t possibleSimdWidthBytes =
 #if defined(__AVX512BW__) || defined(__AVX512F__) || defined(__AVX512DQ__) || defined(__AVX512VL__)
@@ -65,7 +73,12 @@ namespace alpaka::onHost::internal
 #else
             sizeof(T_Type);
 #endif
+        return possibleSimdWidthBytes;
+    }
 
+    template<typename T_Type>
+    constexpr uint32_t getCPUSimdWidth()
+    {
         /** Allow the user to enfore the SIMD width for the current CPU architecture.
          *
          * If the user defining ALPAKA_CPU_SIMD_BITS we force use it for the SIMD with and do not use into any
@@ -76,10 +89,9 @@ namespace alpaka::onHost::internal
 #else
         // we assume that the standard is maintaining the vector length better than we, therefore take it if vector
         // types are supported
-        constexpr size_t simdWidthInByte = stdSimdWidth<T_Type>() ? stdSimdWidth<T_Type>() : possibleSimdWidthBytes;
+        constexpr size_t registerBytes = stdSimdWidth<std::remove_cv_t<T_Type>>();
+        constexpr size_t simdWidthInByte = registerBytes != 0u ? registerBytes : targetSimdBytes<T_Type>();
 #endif
-
-
         return alpaka::divExZero(simdWidthInByte, sizeof(T_Type));
     }
 
