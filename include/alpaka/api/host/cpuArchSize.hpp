@@ -23,11 +23,18 @@ namespace alpaka::onHost::internal
         return 0;
     }
 #if ALPAKA_HAS_STD_SIMD
+    /* CLANG-QUIRK(cuda-simd-width): With libstdc++ 15, Clang 22 spends minutes instantiating
+     * native_simd<uint64_t> in the CUDA device pass. The size trait needs only the native ABI.
+     */
     template<typename T_Type>
-    requires requires { alpakaStdSimd::native_simd<T_Type>::size(); }
+    using NativeSimdSize = alpakaStdSimd::simd_size<T_Type, alpakaStdSimd::simd_abi::native<T_Type>>;
+
+    template<typename T_Type>
+    requires(std::is_arithmetic_v<T_Type> && !std::is_same_v<T_Type, bool>)
+            && requires { NativeSimdSize<T_Type>::value; }
     constexpr size_t stdSimdWidth()
     {
-        return alpakaStdSimd::native_simd<T_Type>::size() * sizeof(T_Type);
+        return NativeSimdSize<T_Type>::value * sizeof(T_Type);
     }
 #endif
 
@@ -82,13 +89,8 @@ namespace alpaka::onHost::internal
 #else
         // we assume that the standard is maintaining the vector length better than we, therefore take it if vector
         // types are supported
-        /* CLANG-QUIRK(cuda-simd-width): A probe for each element type instantiates native_simd<uint64_t>.
-         * Clang 22 spends minutes on that type in the CUDA device pass with libstdc++ 15.
-         * One float probe gives the register width for all arithmetic lanes.
-         */
-        constexpr size_t registerBytes = stdSimdWidth<float>();
-        constexpr bool isLane = std::is_arithmetic_v<T_Type> && !std::is_same_v<std::remove_cv_t<T_Type>, bool>;
-        constexpr size_t simdWidthInByte = isLane && registerBytes != 0u ? registerBytes : targetSimdBytes<T_Type>();
+        constexpr size_t registerBytes = stdSimdWidth<std::remove_cv_t<T_Type>>();
+        constexpr size_t simdWidthInByte = registerBytes != 0u ? registerBytes : targetSimdBytes<T_Type>();
 #endif
         return alpaka::divExZero(simdWidthInByte, sizeof(T_Type));
     }

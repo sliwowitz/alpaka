@@ -165,7 +165,7 @@ Arguments
 
      Define the SIMD vector width of the CPU architecture in unit of bits.
      If set to ``0`` (default) alpaka is auto detecting the SIMD width.
-     Automatic detection uses the native SIMD width of `float` for arithmetic types except `bool`.
+     Automatic detection uses the native SIMD width of each arithmetic type except `bool`.
      For other types, or without a native SIMD width, alpaka uses the target architecture.
 
      **without CMake:** Define the preprocessor define `ALPAKA_CPU_SIMD_BITS` to set the SIMD vector width.
