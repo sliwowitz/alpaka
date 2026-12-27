@@ -8,6 +8,9 @@
 #include <catch2/catch_template_test_macros.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include <chrono>
+#include <thread>
+
 using namespace alpaka;
 
 using TestBackends = std::decay_t<decltype(onHost::allBackends(onHost::enabledDeviceSpecs, exec::enabledExecutors))>;
@@ -107,6 +110,58 @@ TEMPLATE_LIST_TEST_CASE("alloc", "", TestBackends)
     concepts::Executor auto exec = test::getExecutor(deviceExec);
 
     allocDeferredImplicitWait(device, exec);
+}
+
+TEMPLATE_LIST_TEST_CASE("prefetch keeps the values of unified memory", "", TestBackends)
+{
+    auto deviceExec = test::getDeviceExecutorOrSkipTest(TestType::makeDict());
+    onHost::Device device = test::getDevice(deviceExec);
+    concepts::Executor auto exec = test::getExecutor(deviceExec);
+
+    int dataSize = 42;
+    auto unifiedView = onHost::allocUnified<int>(device, dataSize);
+    for(int i = 0; i < dataSize; ++i)
+        unifiedView[i] = i;
+
+    // the pages move to the device, and a kernel there reads the values that the host wrote
+    auto deviceQueue = device.makeQueue();
+    onHost::prefetch(deviceQueue, unifiedView);
+    onHost::wait(deviceQueue);
+    validateAccess(device, exec, unifiedView);
+
+    // the pages move back, and the host reads the same values
+    onHost::prefetchToHost(deviceQueue, unifiedView);
+    onHost::wait(deviceQueue);
+    for(int i = 0; i < dataSize; ++i)
+        CHECK(unifiedView[i] == i);
+
+    // a prefetch of no elements does nothing
+    auto emptyView = onHost::allocUnified<int>(device, 0);
+    onHost::prefetch(deviceQueue, emptyView);
+    onHost::prefetchToHost(deviceQueue, emptyView);
+    onHost::wait(deviceQueue);
+}
+
+TEMPLATE_LIST_TEST_CASE("a blocking prefetch waits for the stream", "[mem][prefetch]", TestBackends)
+{
+    auto device = test::getDevice(test::getDeviceExecutorOrSkipTest(TestType::makeDict()));
+    auto queue = device.makeQueue(queueKind::blocking);
+    if constexpr(requires { typename ALPAKA_TYPEOF(queue)::element_type::ApiInterface; })
+    {
+        using Runtime = typename ALPAKA_TYPEOF(queue)::element_type::ApiInterface;
+        auto unified = onHost::allocUnified<int>(device, 1u);
+        // Keep earlier work on the stream until the prefetch has a chance to return.
+        auto const delay = [](void*) { std::this_thread::sleep_for(std::chrono::milliseconds{50}); };
+        REQUIRE(Runtime::launchHostFunc(queue.getNativeHandle(), delay, nullptr) == Runtime::success);
+        onHost::prefetch(queue, unified);
+        CHECK(queue.isEmpty());
+        onHost::prefetchToHost(queue, unified);
+        CHECK(queue.isEmpty());
+    }
+
+    auto local = onHost::alloc<int>(device, 1u);
+    CHECK_NOTHROW(onHost::prefetch(queue, local));
+    CHECK_NOTHROW(onHost::prefetchToHost(queue, local));
 }
 
 using TestDeviceSpecs = std::decay_t<decltype(onHost::getDeviceSpecsFor(onHost::enabledApis))>;
