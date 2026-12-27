@@ -69,13 +69,19 @@ namespace alpaka::onHost::internal
         return possibleSimdWidthBytes;
     }
 
-    /// The number of elements that fit in the configured or detected CPU register, with at least one lane.
     template<typename T_Type>
     constexpr uint32_t getCPUSimdWidth()
     {
+        /** Allow the user to enfore the SIMD width for the current CPU architecture.
+         *
+         * If the user defining ALPAKA_CPU_SIMD_BITS we force use it for the SIMD with and do not use into any
+         * autocorrection.
+         */
 #if defined(ALPAKA_CPU_SIMD_BITS) && ALPAKA_CPU_SIMD_BITS != 0
         constexpr size_t simdWidthInByte = ALPAKA_CPU_SIMD_BITS / 8u;
 #else
+        // we assume that the standard is maintaining the vector length better than we, therefore take it if vector
+        // types are supported
         /* CLANG-QUIRK(cuda-simd-width): A probe for each element type instantiates native_simd<uint64_t>.
          * Clang 22 spends minutes on that type in the CUDA device pass with libstdc++ 15.
          * One float probe gives the register width for all arithmetic lanes.
