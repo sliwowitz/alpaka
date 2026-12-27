@@ -24,6 +24,16 @@
 
 namespace alpaka::onAcc::warp
 {
+    /** Return an accelerator for votes and shuffles that every lane of the warp executes.
+     *
+     * All lanes must call each such operation together. This includes the last warp of a block.
+     * The promise lets CUDA use a constant participation mask. It does not change activemask().
+     */
+    constexpr auto assumeWholeWarp(alpaka::onAcc::concepts::Acc auto const& acc)
+    {
+        return onAcc::Acc{joinDict(acc, Dict{DictEntry{internal::wholeWarp, std::true_type{}}})};
+    }
+
     /** Return the bit-mask of active lanes for the warp associated with the accelerator.
      *
      * @return bit mask where the Nth bit is set to 1 if the corresponding thread is participating the call. The return
