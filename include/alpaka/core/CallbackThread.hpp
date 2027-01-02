@@ -13,6 +13,7 @@
 #include <functional>
 #include <future>
 #include <iostream>
+#include <memory>
 #include <mutex>
 #include <queue>
 #include <thread>
@@ -112,11 +113,22 @@ namespace alpaka::core
                 std::is_void_v<std::invoke_result_t<DecayedFunction>>,
                 "Submitted function must not have any arguments and return void.");
 
-            // FunctionHolder stores a copy of the user's task, but may be constructed from an expiring value to avoid
-            // the copy. We do NOT store a reference to the users task, which could dangle if the user isn't careful.
-            auto tp = std::pair(
-                std::make_unique<FunctionHolder<DecayedFunction>>(std::forward<T_NullaryFunction>(nf)),
-                std::promise<void>{});
+            // Own a copy or move the callback. A reference to the caller's object could dangle.
+            // Use the base pointer directly to avoid a unique_ptr specialization for each callback type.
+            using Holder = FunctionHolder<DecayedFunction>;
+            return submitTask(std::unique_ptr<Task>{new Holder(std::forward<T_NullaryFunction>(nf))});
+        }
+
+        bool isEmpty() const
+        {
+            std::unique_lock lock{m_state->mutex};
+            return m_state->tasks.empty();
+        }
+
+    private:
+        auto submitTask(std::unique_ptr<Task> task) -> std::future<void>
+        {
+            TaskPackage tp{std::move(task), std::promise<void>{}};
             auto f = tp.second.get_future();
             {
                 std::unique_lock<std::mutex> lock{m_state->mutex};
@@ -129,13 +141,6 @@ namespace alpaka::core
             return f;
         }
 
-        bool isEmpty() const
-        {
-            std::unique_lock lock{m_state->mutex};
-            return m_state->tasks.empty();
-        }
-
-    private:
         std::jthread m_thread;
         /** Hold data shared between this call and the thread processing the tasts. */
         std::shared_ptr<State> m_state;
